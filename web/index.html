@@ -178,6 +178,50 @@
     </div>
   </section>
 
+  <!-- AGENT -->
+  <section id="view-agent" class="view">
+    <h2 data-i18n="agent_title">Agent</h2>
+    <p class="muted" data-i18n="agent_intro">Give VISION a task and it thinks and works by itself: it searches the web, reads pages, looks into this PC (files, folders, running apps, system) and uses your app connections. Opening apps and sending messages always waits for your confirmation.</p>
+    <div class="card form">
+      <label><span data-i18n="agent_task">Task</span>
+        <textarea id="agentTask" rows="2" placeholder="e.g. Find the latest news about AI and save a short summary as a note"></textarea></label>
+      <div class="row gap">
+        <button id="btnAgentStart" class="btn primary" data-i18n="agent_start">Start agent</button>
+        <button id="btnAgentStop" class="btn danger" disabled>■ STOP</button>
+        <span id="agentStatus" class="muted"></span>
+      </div>
+      <div id="agentPending" class="pilot-pending" hidden>
+        <div id="agentPendingText"></div>
+        <div class="row gap">
+          <button id="btnAgentApprove" class="btn primary" data-i18n="pilot_approve">Confirm</button>
+          <button id="btnAgentSkip" class="btn" data-i18n="pilot_skip">Skip</button>
+        </div>
+      </div>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="agent_log">AGENT STEPS</div>
+      <div id="agentLog" class="pilot-log"><span class="muted">—</span></div>
+      <div class="card-title" style="margin-top:10px" data-i18n="agent_answer">ANSWER</div>
+      <div id="agentAnswer" class="agent-answer"><span class="muted">—</span></div>
+    </div>
+    <div class="card form">
+      <div class="card-title" data-i18n="web_title">WEB IN VISION</div>
+      <div class="row gap">
+        <input id="webQuery" type="text" class="grow" data-i18n-ph="web_ph" placeholder="Search the web…">
+        <button id="btnWebSearch" class="btn" data-i18n="web_search">Search</button>
+      </div>
+      <div id="webResults"></div>
+      <div id="webReader" class="agent-answer" hidden></div>
+    </div>
+  </section>
+
+  <!-- CONNECTIONS -->
+  <section id="view-conn" class="view">
+    <h2 data-i18n="conn_title">Connections</h2>
+    <p class="muted" data-i18n="conn_intro">Connect your apps so the Agent can work with them. Keys and tokens are entered by you here and stay only on this PC. Test verifies the connection really works.</p>
+    <div id="connList"></div>
+  </section>
+
   <!-- API -->
   <section id="view-api" class="view">
     <h2>API</h2>
@@ -221,6 +265,8 @@
   <button data-view="memory"><span>◆</span><em data-i18n="nav_memory">Memory</em></button>
   <button data-view="tools"><span>▦</span><em data-i18n="nav_tools">Tools</em></button>
   <button data-view="pilot"><span>◎</span><em data-i18n="nav_pilot">Pilot PC</em></button>
+  <button data-view="agent"><span>✧</span><em data-i18n="nav_agent">Agent</em></button>
+  <button data-view="conn"><span>⚭</span><em data-i18n="nav_conn">Connections</em></button>
   <button data-view="api"><span>⚿</span><em data-i18n="nav_api">API</em></button>
   <button data-view="settings"><span>⚙</span><em data-i18n="nav_settings">Settings</em></button>
 </nav>

@@ -15,12 +15,12 @@ Escape key and the top-left-corner failsafe stop it; sensitive actions
 pauses it. A dry-run mode only plans and logs, without touching the PC.
 """
 import json, os, sys, time, uuid, webbrowser, threading, socket
-import base64, ctypes, struct, zlib
+import base64, ctypes, struct, zlib, re, html as _html, subprocess, platform
 import urllib.request, urllib.error, urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
-VERSION = "1.3.0"
+VERSION = "1.4.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
 DATA = os.path.join(BASE, "data")
@@ -154,6 +154,7 @@ def load_config():
     cfg.setdefault("enabled", {})     # provider_id -> bool
     cfg.setdefault("models", {})      # provider_id -> chosen model
     cfg.setdefault("custom_base", "")
+    cfg.setdefault("connections", {})  # connection_id -> {field: value}
     cfg.setdefault("settings", dict(DEFAULT_SETTINGS))
     for k, v in DEFAULT_SETTINGS.items():
         cfg["settings"].setdefault(k, v)
@@ -516,6 +517,621 @@ def route_chat(cfg, history, user_text, mode, want_provider, want_model):
         tried.append({"provider": pid, "model": model, "ok": False,
                       "error": err or "empty reply", "ms": ms})
     return {"error": "no_provider", "tried": tried}
+
+# ------------------------------------------------------- web + PC tools
+# The Agent's senses: VISION can search and read the web itself and look
+# into this PC (files, folders, processes, system). Pure stdlib.
+_UA = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+                     "AppleWebKit/537.36 (KHTML, like Gecko) "
+                     "Chrome/120.0 Safari/537.36"}
+
+
+def _fetch_text(url, timeout=25, limit=400000):
+    req = urllib.request.Request(url, headers=_UA)
+    with urllib.request.build_opener().open(req, timeout=timeout) as r:
+        raw = r.read(limit)
+        ctype = r.headers.get_content_charset() or "utf-8"
+    return raw.decode(ctype, "replace")
+
+
+def _strip_html(h):
+    h = re.sub(r"(?is)<(script|style|noscript)[^>]*>.*?</\1>", " ", h)
+    h = re.sub(r"(?s)<[^>]+>", " ", h)
+    return re.sub(r"\s+", " ", _html.unescape(h)).strip()
+
+
+def web_search(query, n=6):
+    """DuckDuckGo Lite search - no API key needed."""
+    url = ("https://lite.duckduckgo.com/lite/?q="
+           + urllib.parse.quote(query))
+    h = _fetch_text(url)
+    out = []
+    pairs = re.findall(
+        r"<a[^>]+href=\"([^\"]+)\"[^>]*class='result-link'[^>]*>(.*?)</a>"
+        r"(.*?)</tr>", h, re.S)
+    for href, title, rest in pairs:
+        m = re.search(r"uddg=([^&]+)", href)
+        real = urllib.parse.unquote(m.group(1)) if m else href
+        snip = re.search(r"class='result-snippet'[^>]*>(.*?)</td>",
+                         rest, re.S)
+        out.append({"title": _strip_html(title), "url": real,
+                    "snippet": _strip_html(snip.group(1)) if snip else ""})
+        if len(out) >= n:
+            break
+    return out
+
+
+def read_page(url, limit=8000):
+    if not re.match(r"^https?://", url or ""):
+        raise ValueError("only http/https URLs")
+    return _strip_html(_fetch_text(url))[:limit]
+
+
+def _user_dirs():
+    home = os.path.expanduser("~")
+    dirs = [home]
+    for sub in ("Documents", "Downloads", "Desktop", "Dokumenty",
+                    "Stiahnuté", "Plocha"):
+        p = os.path.join(home, sub)
+        if os.path.isdir(p):
+            dirs.append(p)
+    return dirs
+
+
+def file_search(name, limit=20):
+    name = (name or "").lower().strip()
+    if not name:
+        return []
+    out = []
+    for base in _user_dirs():
+        for root, dirs, files in os.walk(base):
+            dirs[:] = [d for d in dirs if not d.startswith(".")]
+            if root[len(base):].count(os.sep) > 3:
+                dirs[:] = []
+            for fn in files:
+                if name in fn.lower():
+                    out.append(os.path.join(root, fn))
+                    if len(out) >= limit:
+                        return out
+    return out
+
+
+_TEXT_EXT = (".txt", ".md", ".json", ".csv", ".log", ".py", ".js", ".html",
+             ".xml", ".ini", ".yaml", ".yml", ".sk", ".srt")
+
+
+def read_file(path, limit=6000):
+    home = os.path.expanduser("~")
+    ap = os.path.abspath(path)
+    if not ap.startswith(os.path.abspath(home)):
+        raise ValueError("file is outside the user folder")
+    if not ap.lower().endswith(_TEXT_EXT):
+        raise ValueError("only text files can be read")
+    with open(ap, "r", encoding="utf-8", errors="replace") as f:
+        return f.read(limit)
+
+
+def list_dir(path=""):
+    home = os.path.expanduser("~")
+    ap = os.path.abspath(path or home)
+    if not ap.startswith(os.path.abspath(home)):
+        raise ValueError("folder is outside the user folder")
+    items = sorted(os.listdir(ap))
+    return {"path": ap,
+            "items": [{"name": i,
+                       "dir": os.path.isdir(os.path.join(ap, i))}
+                      for i in items[:200]]}
+
+
+def processes(limit=40):
+    try:
+        if sys.platform.startswith("win"):
+            out = subprocess.run(["tasklist", "/FO", "CSV", "/NH"],
+                                 capture_output=True, text=True,
+                                 timeout=15).stdout
+            names = [l.split('","')[0].strip('"') for l in
+                     out.splitlines() if l.strip()]
+        else:
+            out = subprocess.run(["ps", "-eo", "comm="], capture_output=True,
+                                 text=True, timeout=15).stdout
+            names = [l.strip() for l in out.splitlines() if l.strip()]
+        seen, res = set(), []
+        for nm in names:
+            if nm not in seen:
+                seen.add(nm)
+                res.append(nm)
+            if len(res) >= limit:
+                break
+        return res
+    except Exception as e:
+        return ["(unavailable: %s)" % e]
+
+
+def open_target(target):
+    """Open a website or an app on this PC. Windows does the real work;
+    elsewhere this honestly raises."""
+    t = (target or "").strip()
+    if re.match(r"^https?://", t):
+        webbrowser.open(t)
+        return "opened " + t
+    if not sys.platform.startswith("win"):
+        raise PilotUnsupported("Opening apps works on Windows only.")
+    apps = {"notepad": "notepad.exe", "poznamkovy blok": "notepad.exe",
+            "calculator": "calc.exe", "kalkulacka": "calc.exe",
+            "explorer": "explorer.exe", "prieskumnik": "explorer.exe",
+            "paint": "mspaint.exe", "skicak": "mspaint.exe",
+            "cmd": "cmd.exe", "terminal": "cmd.exe",
+            "settings": "ms-settings:", "nastavenia": "ms-settings:"}
+    exe = apps.get(t.lower())
+    if exe:
+        os.startfile(exe)  # noqa: S606 - fixed allowlist only
+        return "opened " + t
+    if t.lower().endswith(".exe") and os.path.exists(t):
+        os.startfile(t)  # noqa: S606 - user-named existing path
+        return "opened " + t
+    raise ValueError("unknown app (allowlist: notepad, calculator, "
+                     "explorer, paint, cmd, settings, or a URL)")
+
+
+AGENT_DIR = os.path.join(DATA, "agent")
+os.makedirs(AGENT_DIR, exist_ok=True)
+
+
+def write_note(text):
+    fn = time.strftime("note-%Y%m%d-%H%M%S.txt")
+    p = os.path.join(AGENT_DIR, fn)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(text or "")
+    return p
+
+
+# ------------------------------------------------------------ connections
+# App connections the user creates inside VISION (section Pripojenia).
+# Credentials live only in data/config.json on this PC, entered by the
+# user, and are only sent to that service. Each connection has a real
+# Test and at least one Agent tool.
+def _conn_cfg(cfg, cid):
+    return (cfg.get("connections") or {}).get(cid) or {}
+
+
+def _svc_json(method, url, headers=None, payload=None, timeout=30):
+    return http_json(url, payload=payload, headers=headers or {},
+                     timeout=timeout, method=method)
+
+
+def conn_test(cfg, cid):
+    c = _conn_cfg(cfg, cid)
+    try:
+        if cid == "github":
+            tok = c.get("token", "")
+            if not tok:
+                return {"ok": False, "error": "no token"}
+            s, r = _svc_json("GET", "https://api.github.com/user",
+                             {"Authorization": "Bearer " + tok,
+                              "Accept": "application/vnd.github+json"})
+            if s == 200:
+                return {"ok": True, "detail": "@" + r.get("login", "")}
+            return {"ok": False, "error": err_text(s, r)}
+        if cid == "telegram":
+            tok = c.get("token", "")
+            if not tok:
+                return {"ok": False, "error": "no token"}
+            s, r = _svc_json("GET", "https://api.telegram.org/bot%s/getMe"
+                             % tok)
+            if s == 200 and r.get("ok"):
+                return {"ok": True,
+                        "detail": "@" + r["result"].get("username", "")}
+            return {"ok": False, "error": str(r.get("description", s))}
+        if cid == "discord":
+            wh = c.get("webhook", "")
+            if not wh:
+                return {"ok": False, "error": "no webhook"}
+            s, r = _svc_json("GET", wh)
+            if s == 200:
+                return {"ok": True, "detail": r.get("name", "webhook")}
+            return {"ok": False, "error": err_text(s, r)}
+        if cid == "notion":
+            tok = c.get("token", "")
+            if not tok:
+                return {"ok": False, "error": "no token"}
+            s, r = _svc_json("POST", "https://api.notion.com/v1/search",
+                             {"Authorization": "Bearer " + tok,
+                              "Notion-Version": "2022-06-28"},
+                             {"page_size": 1})
+            if s == 200:
+                return {"ok": True, "detail": "search OK"}
+            return {"ok": False, "error": err_text(s, r)}
+        if cid == "todoist":
+            tok = c.get("token", "")
+            if not tok:
+                return {"ok": False, "error": "no token"}
+            s, r = _svc_json("GET", "https://api.todoist.com/api/v1/tasks",
+                             {"Authorization": "Bearer " + tok})
+            if s == 200:
+                n = len(r.get("results", r) if isinstance(r, dict) else r)
+                return {"ok": True, "detail": "%d tasks" % n}
+            return {"ok": False, "error": err_text(s, r)}
+        if cid == "home_assistant":
+            base, tok = c.get("url", "").rstrip("/"), c.get("token", "")
+            if not base or not tok:
+                return {"ok": False, "error": "no url/token"}
+            s, r = _svc_json("GET", base + "/api/",
+                             {"Authorization": "Bearer " + tok})
+            if s == 200:
+                return {"ok": True, "detail": r.get("message", "API OK")}
+            return {"ok": False, "error": err_text(s, r)}
+        if cid == "spotify":
+            cidv, sec = c.get("client_id", ""), c.get("client_secret", "")
+            if not cidv or not sec:
+                return {"ok": False, "error": "no client id/secret"}
+            body = urllib.parse.urlencode(
+                {"grant_type": "client_credentials"}).encode()
+            req = urllib.request.Request(
+                "https://accounts.spotify.com/api/token", data=body,
+                method="POST")
+            req.add_header("Authorization", "Basic " + base64.b64encode(
+                (cidv + ":" + sec).encode()).decode())
+            req.add_header("Content-Type",
+                           "application/x-www-form-urlencoded")
+            try:
+                with urllib.request.build_opener().open(
+                        req, timeout=30) as resp:
+                    json.loads(resp.read())
+                return {"ok": True, "detail": "token OK (search only)"}
+            except urllib.error.HTTPError as e:
+                return {"ok": False, "error": "HTTP %d" % e.code}
+        return {"ok": False, "error": "unknown connection"}
+    except Exception as e:
+        return {"ok": False, "error": str(e)}
+
+
+CONNECTIONS = [
+    {"id": "github", "name": "GitHub",
+     "fields": [("token", "Personal access token")],
+     "guide_en": "github.com > Settings > Developer settings > Personal access tokens. The token stays only on this PC.",
+     "guide_sk": "github.com > Settings > Developer settings > Personal access tokens. Token zostáva len na tomto PC."},
+    {"id": "telegram", "name": "Telegram (bot)",
+     "fields": [("token", "Bot token"), ("chat_id", "Chat ID")],
+     "guide_en": "Create a bot with @BotFather, paste its token; chat_id is your chat with the bot (get it from @userinfobot).",
+     "guide_sk": "Bota vytvor cez @BotFather a vlož jeho token; chat_id je tvoj chat s botom (zistíš cez @userinfobot)."},
+    {"id": "discord", "name": "Discord (webhook)",
+     "fields": [("webhook", "Webhook URL")],
+     "guide_en": "Server Settings > Integrations > Webhooks > New Webhook, copy its URL.",
+     "guide_sk": "Nastavenia servera > Integrácie > Webhooky > Nový webhook, skopíruj jeho URL."},
+    {"id": "notion", "name": "Notion",
+     "fields": [("token", "Integration token")],
+     "guide_en": "notion.so/my-integrations > New integration; share pages with it. Agent can search them.",
+     "guide_sk": "notion.so/my-integrations > Nová integrácia; stránky s ňou zdieľaj. Agent ich vie prehľadávať."},
+    {"id": "todoist", "name": "Todoist",
+     "fields": [("token", "API token")],
+     "guide_en": "Todoist > Settings > Integrations > Developer > API token.",
+     "guide_sk": "Todoist > Nastavenia > Integrácie > Developer > API token."},
+    {"id": "home_assistant", "name": "Home Assistant",
+     "fields": [("url", "URL (http://homeassistant.local:8123)"),
+                ("token", "Long-lived access token")],
+     "guide_en": "Your HA profile > Security > Long-lived access tokens. Agent can read device states.",
+     "guide_sk": "Tvoj HA profil > Bezpečnosť > Dlhodobé prístupové tokeny. Agent vie čítať stavy zariadení."},
+    {"id": "spotify", "name": "Spotify (search)",
+     "fields": [("client_id", "Client ID"),
+                ("client_secret", "Client Secret")],
+     "guide_en": "developer.spotify.com/dashboard > Create app. Search only - playback needs full OAuth, not included.",
+     "guide_sk": "developer.spotify.com/dashboard > Create app. Len vyhľadávanie - prehrávanie potrebuje plné OAuth, to tu nie je."},
+]
+
+
+def conn_tool(cfg, cid, action, arg):
+    """One real action per connection, used by the Agent."""
+    c = _conn_cfg(cfg, cid)
+    if cid == "github" and action == "repos":
+        s, r = _svc_json("GET", "https://api.github.com/user/repos"
+                         "?per_page=20&sort=updated",
+                         {"Authorization": "Bearer " + c.get("token", ""),
+                          "Accept": "application/vnd.github+json"})
+        if s != 200:
+            return "GitHub error: " + err_text(s, r)
+        return "\n".join("- %s (%s)" % (x["full_name"],
+                                        x.get("language") or "-")
+                         for x in r) or "(no repos)"
+    if cid == "github" and action == "issues":
+        s, r = _svc_json("GET", "https://api.github.com/issues"
+                         "?per_page=20&state=open",
+                         {"Authorization": "Bearer " + c.get("token", ""),
+                          "Accept": "application/vnd.github+json"})
+        if s != 200:
+            return "GitHub error: " + err_text(s, r)
+        return "\n".join("- %s: %s" % (x["repository"]["full_name"],
+                                       x["title"]) for x in r) \
+            or "(no open issues)"
+    if cid == "notion" and action == "search":
+        s, r = _svc_json("POST", "https://api.notion.com/v1/search",
+                         {"Authorization": "Bearer " + c.get("token", ""),
+                          "Notion-Version": "2022-06-28"},
+                         {"query": arg, "page_size": 10})
+        if s != 200:
+            return "Notion error: " + err_text(s, r)
+        out = []
+        for x in r.get("results", []):
+            props = x.get("properties") or {}
+            title = ""
+            for v in props.values():
+                if v.get("type") == "title" and v.get("title"):
+                    title = "".join(t.get("plain_text", "")
+                                    for t in v["title"])
+            out.append("- " + (title or x.get("object", "page")))
+        return "\n".join(out) or "(nothing found)"
+    if cid == "todoist" and action == "tasks":
+        s, r = _svc_json("GET", "https://api.todoist.com/api/v1/tasks",
+                         {"Authorization": "Bearer " + c.get("token", "")})
+        if s != 200:
+            return "Todoist error: " + err_text(s, r)
+        items = r.get("results", r) if isinstance(r, dict) else r
+        return "\n".join("- " + x.get("content", "") for x in items[:30]) \
+            or "(no tasks)"
+    if cid == "home_assistant" and action == "states":
+        s, r = _svc_json("GET", c.get("url", "").rstrip("/") + "/api/states",
+                         {"Authorization": "Bearer " + c.get("token", "")})
+        if s != 200:
+            return "Home Assistant error: " + err_text(s, r)
+        out = ["- %s = %s" % (x["entity_id"], x.get("state"))
+               for x in r if not arg or arg in x["entity_id"]]
+        return "\n".join(out[:40]) or "(no states)"
+    if cid == "telegram" and action == "send":
+        s, r = _svc_json("POST", "https://api.telegram.org/bot%s/sendMessage"
+                         % c.get("token", ""),
+                         {}, {"chat_id": c.get("chat_id", ""), "text": arg})
+        return "sent" if s == 200 and r.get("ok") \
+            else "Telegram error: " + str(r.get("description", s))
+    if cid == "discord" and action == "send":
+        s, r = _svc_json("POST", c.get("webhook", ""), {},
+                         {"content": arg[:1900]})
+        return "sent" if s in (200, 204) else "Discord error HTTP %d" % s
+    if cid == "spotify" and action == "search":
+        body = urllib.parse.urlencode(
+            {"grant_type": "client_credentials"}).encode()
+        req = urllib.request.Request(
+            "https://accounts.spotify.com/api/token", data=body,
+            method="POST")
+        req.add_header("Authorization", "Basic " + base64.b64encode(
+            (c.get("client_id", "") + ":" + c.get("client_secret", "")
+             ).encode()).decode())
+        req.add_header("Content-Type", "application/x-www-form-urlencoded")
+        try:
+            with urllib.request.build_opener().open(req, timeout=30) as resp:
+                tok = json.loads(resp.read())["access_token"]
+        except Exception as e:
+            return "Spotify auth error: %s" % e
+        s, r = _svc_json("GET", "https://api.spotify.com/v1/search?type="
+                         "track&limit=10&q=" + urllib.parse.quote(arg),
+                         {"Authorization": "Bearer " + tok})
+        if s != 200:
+            return "Spotify error: " + err_text(s, r)
+        return "\n".join("- %s - %s" % (
+            ", ".join(a["name"] for a in x["artists"]), x["name"])
+            for x in r["tracks"]["items"]) or "(nothing found)"
+    return "unknown connection action"
+
+
+# ------------------------------------------------------------------ agent
+# The Agent thinks and acts: it gets the task, picks ONE tool at a time
+# (JSON, like Pilot), sees the result and continues until it answers.
+# Sending/opening actions wait for the user's confirmation.
+AGENT = {"status": "idle", "task": "", "step": 0, "max_steps": 12,
+         "answer": "", "steps": [], "pending": None, "provider": None,
+         "model": None, "started": None}
+AGENT_RT = {"stop": False, "decision": None, "thread": None}
+_agent_lock = threading.Lock()
+
+AGENT_PROMPT = (
+    "You are the Agent inside VISION PC. You can use tools on this PC "
+    "and the web. Reply with ONLY one JSON object per step.\n"
+    "Tools:\n"
+    "{\"tool\":\"web_search\",\"query\":\"...\"}\n"
+    "{\"tool\":\"read_page\",\"url\":\"https://...\"}\n"
+    "{\"tool\":\"file_search\",\"name\":\"part of file name\"}\n"
+    "{\"tool\":\"read_file\",\"path\":\"full path from file_search\"}\n"
+    "{\"tool\":\"list_dir\",\"path\":\"folder or empty for home\"}\n"
+    "{\"tool\":\"processes\"}\n"
+    "{\"tool\":\"sysinfo\"}\n"
+    "{\"tool\":\"open\",\"target\":\"https://... or app name\"} "
+    "(opens on the PC, user confirms)\n"
+    "{\"tool\":\"write_note\",\"text\":\"...\"} (saves a note for the user)\n"
+    "{\"tool\":\"conn\",\"connection\":\"github\",\"action\":\"repos\"} "
+    "- connection tools: github repos/issues, notion search (arg), "
+    "todoist tasks, home_assistant states (arg = filter), spotify "
+    "search (arg), telegram send (arg, user confirms), discord send "
+    "(arg, user confirms). Use only connections listed as configured.\n"
+    "{\"tool\":\"done\",\"answer\":\"final answer with sources\"}\n"
+    "Work step by step. When you have enough, answer done. Answer in "
+    "the user's language.")
+
+
+def _agent_set(**kw):
+    with _agent_lock:
+        AGENT.update(kw)
+
+
+def _agent_log(kind, text):
+    with _agent_lock:
+        AGENT["steps"].append({"n": len(AGENT["steps"]) + 1, "kind": kind,
+                               "text": text, "ts": int(time.time())})
+
+
+def _agent_wait_decision(timeout=180):
+    t0 = time.time()
+    while time.time() - t0 < timeout:
+        if AGENT_RT["stop"]:
+            return {"decision": "stop"}
+        d = AGENT_RT.get("decision")
+        if d:
+            AGENT_RT["decision"] = None
+            return d
+        time.sleep(0.25)
+    return {"decision": "skip"}
+
+
+def _route_agent_model(cfg, messages):
+    for pid in AUTO_ORDER:
+        if not provider_enabled(cfg, pid) or not cfg["keys"].get(pid):
+            continue
+        if pid == "custom" and not provider_base(cfg, pid):
+            continue
+        if _health_skip(pid):
+            continue
+        reply, err = call_provider(cfg, pid, messages,
+                                   provider_model(cfg, pid))
+        if reply:
+            _health_record(pid, True)
+            return reply, pid, provider_model(cfg, pid)
+        _health_record(pid, False, err or "")
+    return None, None, None
+
+
+def _fake_agent_reply(step, task):
+    seq = [{"tool": "web_search", "query": task},
+           {"tool": "done", "answer": "Simulated agent answer."}]
+    return json.dumps(seq[min(step, len(seq) - 1)])
+
+
+def _agent_tool(cfg, a):
+    tool = a.get("tool")
+    if tool == "web_search":
+        res = web_search(a.get("query", ""), 6)
+        return "\n".join("%d. %s\n%s\n%s" % (i + 1, r["title"], r["url"],
+                                             r["snippet"])
+                         for i, r in enumerate(res)) or "(no results)"
+    if tool == "read_page":
+        return read_page(a.get("url", ""))
+    if tool == "file_search":
+        return "\n".join(file_search(a.get("name", ""))) or "(not found)"
+    if tool == "read_file":
+        return read_file(a.get("path", ""))
+    if tool == "list_dir":
+        d = list_dir(a.get("path", ""))
+        return d["path"] + "\n" + "\n".join(
+            ("[dir] " if i["dir"] else "") + i["name"] for i in d["items"])
+    if tool == "processes":
+        return "\n".join(processes())
+    if tool == "sysinfo":
+        return "%s %s, Python %s, host %s, CPU %s" % (
+            platform.system(), platform.release(),
+            sys.version.split()[0], socket.gethostname(),
+            platform.machine())
+    if tool == "write_note":
+        return "note saved: " + write_note(a.get("text", ""))
+    if tool == "conn":
+        return conn_tool(cfg, a.get("connection", ""), a.get("action", ""),
+                         a.get("arg", ""))
+    raise ValueError("unknown tool: %s" % tool)
+
+
+_AGENT_CONFIRM_TOOLS = ("open",)
+_AGENT_CONFIRM_CONN = (("telegram", "send"), ("discord", "send"))
+
+
+def _agent_run(simulate):
+    cfg = load_config()
+    task = AGENT["task"]
+    configured = [cid for cid, *_ in
+                  [(c["id"],) for c in CONNECTIONS]
+                  if any(_conn_cfg(cfg, cid).values())]
+    system = AGENT_PROMPT + "\nConfigured connections: " + (
+        ", ".join(configured) if configured else "(none)")
+    name = (cfg["settings"].get("user_name") or "").strip()
+    if name:
+        system += "\nThe user's name is %s." % name
+    mem = load_memory()
+    if mem["facts"]:
+        system += "\nKnown facts:\n" + "\n".join(
+            "- " + f["text"] for f in mem["facts"])
+    messages = [{"role": "system", "content": system},
+                {"role": "user", "content": task}]
+    step = 0
+    try:
+        while step < AGENT["max_steps"]:
+            if AGENT_RT["stop"]:
+                _agent_log("info", "Stopped by user.")
+                _agent_set(status="stopped", pending=None)
+                return
+            if simulate:
+                raw = _fake_agent_reply(step, task)
+                _agent_set(provider="simulated", model="fake")
+            else:
+                raw, pid, model = _route_agent_model(cfg, messages)
+                if raw is None:
+                    # No AI key: still useful - direct web search.
+                    _agent_log("info", "No AI provider configured - "
+                                       "running a direct web search.")
+                    res = web_search(task, 6)
+                    lines = ["%s\n%s\n%s" % (r["title"], r["url"],
+                                             r["snippet"]) for r in res]
+                    page = ""
+                    if res:
+                        try:
+                            page = read_page(res[0]["url"], 3000)
+                        except Exception:
+                            page = ""
+                    _agent_set(status="done", pending=None,
+                               answer=("\n\n".join(lines)
+                                       + ("\n\n---\n" + page if page
+                                          else ""))
+                               or "(no results)")
+                    return
+                _agent_set(provider=pid, model=model)
+            messages.append({"role": "assistant", "content": raw})
+            try:
+                a = json.loads(raw[raw.index("{"):raw.rindex("}") + 1])
+            except Exception:
+                messages.append({"role": "user", "content":
+                                 "That was not valid JSON. Reply with "
+                                 "ONE JSON tool object only."})
+                step += 1
+                _agent_set(step=step)
+                continue
+            tool = a.get("tool")
+            if tool == "done":
+                _agent_log("done", a.get("answer", "")[:200])
+                _agent_set(status="done", pending=None,
+                           answer=a.get("answer", ""))
+                return
+            needs_confirm = tool in _AGENT_CONFIRM_TOOLS or (
+                tool == "conn" and (a.get("connection"),
+                                    a.get("action")) in _AGENT_CONFIRM_CONN)
+            if needs_confirm:
+                _agent_set(status="paused_confirm",
+                           pending={"tool": tool, "action": a})
+                _agent_log("confirm", "Needs confirmation: %s %s"
+                           % (tool, a.get("target") or a.get("arg", "")))
+                d = _agent_wait_decision()
+                _agent_set(pending=None)
+                if d.get("decision") != "approve":
+                    _agent_log("info", "Skipped by user.")
+                    messages.append({"role": "user", "content":
+                                     "User skipped that action. Continue "
+                                     "differently or finish."})
+                    _agent_set(status="running")
+                    step += 1
+                    _agent_set(step=step)
+                    continue
+                _agent_set(status="running")
+            try:
+                if tool == "open":
+                    result = open_target(a.get("target", ""))
+                else:
+                    result = _agent_tool(cfg, a)
+            except Exception as e:
+                result = "ERROR: %s" % e
+            _agent_log("tool", "%s -> %s" % (tool, str(result)[:300]))
+            messages.append({"role": "user", "content":
+                             "Tool result (%s):\n%s" % (tool,
+                                                         str(result)[:6000])})
+            step += 1
+            _agent_set(step=step)
+        _agent_set(status="done", pending=None,
+                   answer="(step limit reached)")
+    except Exception as e:
+        _agent_log("error", "Agent crashed: %s" % e)
+        _agent_set(status="error", pending=None, answer=str(e))
+
 
 # ------------------------------------------------ Pilot PC: desktop layer
 # Real screen/mouse/keyboard control is Windows-only and done purely with
@@ -1118,6 +1734,23 @@ class Handler(SimpleHTTPRequestHandler):
         if path == "/api/pilot/status":
             with _pilot_lock:
                 return self._json(dict(PILOT))
+        if path == "/api/agent/status":
+            with _agent_lock:
+                return self._json(dict(AGENT))
+        if path == "/api/tools/search":
+            qs = parse_qs(urlparse(self.path).query)
+            q = (qs.get("q") or [""])[0]
+            try:
+                return self._json({"results": web_search(q, 8)})
+            except Exception as e:
+                return self._json({"error": str(e)}, 502)
+        if path == "/api/tools/read":
+            qs = parse_qs(urlparse(self.path).query)
+            u = (qs.get("url") or [""])[0]
+            try:
+                return self._json({"url": u, "text": read_page(u)})
+            except Exception as e:
+                return self._json({"error": str(e)}, 502)
         if path == "/api/models":
             qs = parse_qs(urlparse(self.path).query)
             pid = (qs.get("provider") or [""])[0]
@@ -1148,10 +1781,21 @@ class Handler(SimpleHTTPRequestHandler):
                 "needs_account": pid == "cloudflare",
                 "needs_base": pid == "custom",
             })
-        import platform
+        conns = []
+        for c in CONNECTIONS:
+            saved = _conn_cfg(cfg, c["id"])
+            conns.append({
+                "id": c["id"], "name": c["name"],
+                "fields": [{"key": k, "label": lbl,
+                            "set": bool(saved.get(k))}
+                           for k, lbl in c["fields"]],
+                "guide_en": c["guide_en"], "guide_sk": c["guide_sk"],
+                "configured": any(saved.get(k) for k, _ in c["fields"]),
+            })
         self._json({
             "version": VERSION,
             "settings": cfg["settings"],
+            "connections": conns,
             "custom_base": cfg.get("custom_base", ""),
             "providers": provs,
             "memory_count": len(load_memory()["facts"]),
@@ -1166,6 +1810,56 @@ class Handler(SimpleHTTPRequestHandler):
         path = urlparse(self.path).path
         data = self._body()
         cfg = load_config()
+
+        if path == "/api/agent/start":
+            if AGENT["status"] in ("running", "paused_confirm"):
+                return self._json({"error": "agent already running"}, 409)
+            task = (data.get("task") or "").strip()
+            if not task:
+                return self._json({"error": "empty task"}, 400)
+            AGENT_RT.update({"stop": False, "decision": None})
+            _agent_set(status="running", task=task, step=0,
+                       max_steps=max(1, min(30, int(
+                           data.get("max_steps") or 12))),
+                       answer="", steps=[], pending=None,
+                       provider=None, model=None,
+                       started=int(time.time()))
+            th = threading.Thread(target=_agent_run,
+                                  args=(bool(data.get("simulate")),),
+                                  daemon=True)
+            AGENT_RT["thread"] = th
+            th.start()
+            return self._json({"ok": True})
+
+        if path == "/api/agent/stop":
+            AGENT_RT["stop"] = True
+            return self._json({"ok": True})
+
+        if path == "/api/agent/confirm":
+            AGENT_RT["decision"] = {
+                "decision": data.get("decision") or "skip"}
+            return self._json({"ok": True})
+
+        if path == "/api/conn/set":
+            cid = data.get("id")
+            if cid not in [c["id"] for c in CONNECTIONS]:
+                return self._json({"error": "unknown connection"}, 400)
+            cur = dict(_conn_cfg(cfg, cid))
+            for k, v in (data.get("fields") or {}).items():
+                if isinstance(v, str):
+                    if v.strip():
+                        cur[k] = v.strip()
+                    else:
+                        cur.pop(k, None)
+            cfg.setdefault("connections", {})[cid] = cur
+            save_config(cfg)
+            return self._json({"ok": True})
+
+        if path == "/api/conn/test":
+            cid = data.get("id")
+            if cid not in [c["id"] for c in CONNECTIONS]:
+                return self._json({"error": "unknown connection"}, 400)
+            return self._json(conn_test(cfg, cid))
 
         if path == "/api/shutdown":
             # Background mode is stopped from the Stop launcher / UI.

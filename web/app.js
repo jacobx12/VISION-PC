@@ -22,6 +22,13 @@ const I18N = {
     data_note:"Unlike the phone, keys here are stored in a plain local JSON file on this PC — keep the folder private.",
     about:"ABOUT", nav_home:"Home", nav_chat:"Chat", nav_studio:"Studio", nav_memory:"Memory",
     nav_tools:"Tools", nav_api:"API", nav_settings:"Settings", nav_pilot:"Pilot PC",
+    nav_agent:"Agent", nav_conn:"Connections",
+    agent_title:"Agent", agent_task:"Task", agent_start:"Start agent",
+    agent_intro:"Give VISION a task and it thinks and works by itself: it searches the web, reads pages, looks into this PC (files, folders, running apps, system) and uses your app connections. Opening apps and sending messages always waits for your confirmation.",
+    agent_log:"AGENT STEPS", agent_answer:"ANSWER",
+    web_title:"WEB IN VISION", web_ph:"Search the web…", web_search:"Search",
+    conn_title:"Connections", conn_intro:"Connect your apps so the Agent can work with them. Keys and tokens are entered by you here and stay only on this PC. Test verifies the connection really works.",
+    conn_save:"Save", conn_test:"Test", conn_set:"saved", conn_notset:"not set",
     pilot_title:"Pilot PC",
     pilot_intro:"Give VISION a task and it operates this PC for you — it looks at the screen, clicks, types and switches apps step by step, like ChatGPT Skydive. It uses the vision model of the provider you pick (set a vision-capable model in the API section).",
     pilot_task:"Task", pilot_provider:"Vision provider", pilot_maxsteps:"Max steps",
@@ -50,6 +57,13 @@ const I18N = {
     data_note:"Na rozdiel od telefónu sú kľúče tu v obyčajnom lokálnom JSON súbore na tomto PC — drž priečinok v súkromí.",
     about:"O APLIKÁCII", nav_home:"Domov", nav_chat:"Chat", nav_studio:"Studio", nav_memory:"Pamäť",
     nav_tools:"Nástroje", nav_api:"API", nav_settings:"Nastavenia", nav_pilot:"Pilot PC",
+    nav_agent:"Agent", nav_conn:"Pripojenia",
+    agent_title:"Agent", agent_task:"Úloha", agent_start:"Spustiť agenta",
+    agent_intro:"Zadaj VISION úlohu a ona sama rozmýšľa a pracuje: hľadá na webe, číta stránky, pozerá do tohto PC (súbory, priečinky, bežiace aplikácie, systém) a používa tvoje pripojenia na aplikácie. Otváranie aplikácií a odosielanie správ vždy čaká na tvoje potvrdenie.",
+    agent_log:"KROKY AGENTA", agent_answer:"ODPOVEĎ",
+    web_title:"WEB VO VISION", web_ph:"Hľadať na webe…", web_search:"Hľadať",
+    conn_title:"Pripojenia", conn_intro:"Pripoj svoje aplikácie, aby s nimi Agent vedel pracovať. Kľúče a tokeny zadávaš ty sem a zostávajú len na tomto PC. Test overí, či pripojenie naozaj funguje.",
+    conn_save:"Uložiť", conn_test:"Test", conn_set:"uložené", conn_notset:"nenastavené",
     pilot_title:"Pilot PC",
     pilot_intro:"Zadaj VISION úlohu a ona za teba ovláda tento počítač — pozerá sa na obrazovku, kliká, píše a prepína aplikácie krok za krokom, podobne ako ChatGPT Skydive. Používa vision model providera, ktorého si vyberieš (v sekcii API si nastav model, ktorý rozumie obrázkom).",
     pilot_task:"Úloha", pilot_provider:"Vision provider", pilot_maxsteps:"Max. krokov",
@@ -570,13 +584,118 @@ $("#btnWipe").addEventListener("click", async () => {
   await api("/api/data", {method:"DELETE"}); refresh(); renderMemory();
 });
 
+/* ------------------------------------------------------------------ agent */
+let agentTimer = null, agentLast = null;
+async function agentStart(){
+  const task = $("#agentTask").value.trim();
+  if (!task){ $("#agentTask").focus(); return; }
+  const r = await api("/api/agent/start", {method:"POST", body:JSON.stringify({task})});
+  if (r.error){ $("#agentStatus").textContent = "✕ " + r.error; return; }
+  if (agentTimer) return;
+  agentTimer = setInterval(agentTick, 1000); agentTick();
+}
+async function agentTick(){
+  let st;
+  try { st = await api("/api/agent/status"); } catch(e){ return; }
+  agentLast = st;
+  const running = ["running", "paused_confirm"].includes(st.status);
+  $("#btnAgentStop").disabled = !running;
+  $("#btnAgentStart").disabled = running;
+  const labels = { idle:"", running: LANG==="sk" ? "Pracuje…" : "Working…",
+    paused_confirm: LANG==="sk" ? "Čaká na tvoje potvrdenie" : "Waiting for your confirmation",
+    stopped: LANG==="sk" ? "Zastavené" : "Stopped",
+    done: LANG==="sk" ? "Hotovo" : "Done", error: "Error" };
+  $("#agentStatus").textContent = (labels[st.status] || st.status)
+    + (st.provider ? " · " + st.provider + "/" + (st.model || "") : "");
+  $("#agentLog").innerHTML = st.steps.length
+    ? st.steps.map(s => `<div class="log-line ${s.kind}"><b>${s.n}.</b> ${s.text.replace(/</g,"&lt;")}</div>`).join("")
+    : '<span class="muted">—</span>';
+  $("#agentAnswer").textContent = st.answer || "—";
+  const pend = $("#agentPending");
+  if (st.status === "paused_confirm" && st.pending){
+    pend.hidden = false;
+    $("#agentPendingText").textContent = (LANG==="sk" ? "Agent chce vykonať: " : "The agent wants to run: ")
+      + st.pending.tool + " " + JSON.stringify(st.pending.action);
+  } else pend.hidden = true;
+  if (!running && agentTimer && st.status !== "idle"){ /* keep last state visible */ }
+}
+async function agentDecide(decision){
+  await api("/api/agent/confirm", {method:"POST", body:JSON.stringify({decision})});
+  agentTick();
+}
+$("#btnAgentStart").addEventListener("click", agentStart);
+$("#btnAgentStop").addEventListener("click", async () => { await api("/api/agent/stop", {method:"POST", body:JSON.stringify({})}); agentTick(); });
+$("#btnAgentApprove").addEventListener("click", () => agentDecide("approve"));
+$("#btnAgentSkip").addEventListener("click", () => agentDecide("skip"));
+
+/* ------------------------------------------------------------------ web */
+$("#btnWebSearch").addEventListener("click", async () => {
+  const q = $("#webQuery").value.trim(); if (!q) return;
+  const box = $("#webResults");
+  box.innerHTML = '<span class="muted">…</span>';
+  const r = await api("/api/tools/search?q=" + encodeURIComponent(q));
+  if (r.error){ box.innerHTML = '<span class="muted">✕ ' + r.error + "</span>"; return; }
+  box.innerHTML = "";
+  (r.results || []).forEach(res => {
+    const d = document.createElement("div"); d.className = "web-res";
+    d.innerHTML = `<a href="#" class="web-title"></a><div class="web-url"></div><div class="muted small"></div>`;
+    d.querySelector(".web-title").textContent = res.title;
+    d.querySelector(".web-url").textContent = res.url;
+    d.querySelector(".muted").textContent = res.snippet;
+    d.querySelector(".web-title").addEventListener("click", async ev => {
+      ev.preventDefault();
+      const rd = $("#webReader"); rd.hidden = false; rd.textContent = "…";
+      const rr = await api("/api/tools/read?url=" + encodeURIComponent(res.url));
+      rd.textContent = rr.error ? ("✕ " + rr.error) : rr.text;
+    });
+    box.appendChild(d);
+  });
+});
+
+/* ------------------------------------------------------------------ connections */
+function renderConn(){
+  const wrap = $("#connList"); if (!wrap || !S || !S.connections) return;
+  wrap.innerHTML = "";
+  S.connections.forEach(c => {
+    const d = document.createElement("div"); d.className = "prov";
+    const guide = LANG==="sk" ? c.guide_sk : c.guide_en;
+    d.innerHTML = `<div class="prov-head"><span class="prov-name">${c.name}</span>
+      <span class="pill ${c.configured ? "key" : "nokey"}">${c.configured ? "✓" : "—"}</span></div>
+      <p class="guide"></p><div class="conn-fields"></div>
+      <div class="row gap"><button class="btn primary" data-a="save">${t("conn_save")}</button>
+      <button class="btn" data-a="test">${t("conn_test")}</button>
+      <span class="muted conn-status"></span></div>`;
+    d.querySelector(".guide").textContent = guide;
+    const fw = d.querySelector(".conn-fields");
+    c.fields.forEach(f => {
+      const row = document.createElement("div"); row.className = "row gap";
+      row.innerHTML = `<input type="password" class="grow" data-k="${f.key}">
+        <span class="muted small">${f.set ? "✓ " + t("conn_set") : t("conn_notset")}</span>`;
+      row.querySelector("input").placeholder = f.label;
+      fw.appendChild(row);
+    });
+    d.querySelector('[data-a="save"]').addEventListener("click", async () => {
+      const fields = {};
+      d.querySelectorAll("input[data-k]").forEach(i => { fields[i.dataset.k] = i.value; });
+      await api("/api/conn/set", {method:"POST", body:JSON.stringify({id:c.id, fields})});
+      refresh();
+    });
+    d.querySelector('[data-a="test"]').addEventListener("click", async () => {
+      const st = d.querySelector(".conn-status"); st.textContent = "…";
+      const r = await api("/api/conn/test", {method:"POST", body:JSON.stringify({id:c.id})});
+      st.textContent = r.ok ? ("✓ " + (r.detail || "OK")) : ("✕ " + (r.error || ""));
+    });
+    wrap.appendChild(d);
+  });
+}
+
 /* ------------------------------------------------------------------ boot */
 async function refresh(){
   try {
     S = await api("/api/state");
     $("#connDot").className = "dot ok"; $("#connText").textContent = "ONLINE";
     LANG = S.settings.ui_lang || "en";
-    applyI18n(); greeting(); reports(); fillModelSelect(); renderProviders(); fillSettings(); fillPilotProviders();
+    applyI18n(); greeting(); reports(); fillModelSelect(); renderProviders(); fillSettings(); fillPilotProviders(); renderConn();
   } catch(e){
     $("#connDot").className = "dot bad"; $("#connText").textContent = "OFFLINE";
   }

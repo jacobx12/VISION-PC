@@ -116,3 +116,10 @@ select,input[type=text],input[type=number],textarea{background:var(--panel2);bor
   margin-top:12px;background:rgba(255,184,77,.07)}
 #btnPilotStop:not(:disabled){background:var(--red);border-color:var(--red);
   color:#fff;font-weight:700;padding:10px 22px}
+.web-res{padding:8px 0;border-bottom:1px solid var(--line,#223)}
+.web-title{color:#6db3ff;text-decoration:none;font-weight:600}
+.web-url{color:#7a8;font-size:12px;word-break:break-all}
+.agent-answer{white-space:pre-wrap;word-break:break-word}
+.log-line{padding:2px 0;word-break:break-word}
+.log-line.confirm{color:#ffb454}
+.log-line.error{color:#ff6b6b}

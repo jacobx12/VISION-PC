@@ -1,4 +1,4 @@
-# VISION PC 1.3.0 — návod
+# VISION PC 1.4.0 — návod
 
 PC verzia asistenta **VISION** (rovnaký projekt ako mobilná VISION 8.13.0).
 Beží lokálne na tvojom počítači ako webové rozhranie v prehliadači — nič sa
@@ -121,6 +121,36 @@ logu → slučka pokračuje, najviac po nastavený počet krokov (default 25).
   Vypnúť sa to dá odškrtnutím v rozhraní — neodporúčame.
 - **Test režim (dry-run)** — Pilot akcie len plánuje a zapisuje,
   nič nevykonáva. Ideálne na prvé overenie s novým modelom.
+
+## Agent a pripojenia (nové v 1.4.0)
+
+**Agent** je samostatná sekcia, kde VISION sama rozmýšľa a pracuje.
+Zadáš úlohu a ona krok za krokom volí nástroje, pozerá sa na výsledky
+a pokračuje, kým nemá odpoveď:
+
+- **Web** — sama vyhľadáva (DuckDuckGo, bez kľúča) a číta stránky.
+  V sekcii Agent je aj panel „Web vo VISION": vyhľadávanie a čítanie
+  stránok priamo v aplikácii.
+- **Tento PC** — hľadá súbory v tvojich priečinkoch (Domov, Dokumenty,
+  Stiahnuté, Plocha), číta textové súbory, listuje priečinky, vidí
+  bežiace procesy a systémové info, vie si uložiť poznámku do
+  `data/agent/`.
+- **Aplikácie** — cez sekciu **Pripojenia** si sám napojíš: GitHub
+  (repozitáre a issues), Telegram bot, Discord webhook, Notion
+  (vyhľadávanie), Todoist (úlohy), Home Assistant (stavy zariadení),
+  Spotify (vyhľadávanie skladieb). Pri každom je pole na token/kľúč
+  a tlačidlo **Test**, ktoré pripojenie naozaj overí.
+- **Bezpečnosť** — otváranie aplikácií a odosielanie správ (Telegram,
+  Discord) Agent bez tvojho **Potvrdiť** neurobí. STOP ho zastaví.
+  Čítanie súborov je obmedzené na tvoje používateľské priečinky
+  a textové typy súborov.
+- **Bez AI kľúča** Agent nevie rozmýšľať, ale stále vie priamo
+  vyhľadať na webe a ukázať výsledky aj s prečítanou prvou stránkou.
+
+Limity povedané rovno: prístup má ku všetkému, čo na PC smie tvoj
+používateľský účet a čo dovoľujú tokeny, ktoré si sám zadal. Nemá
+admin práva, nevidí heslá a Spotify vie len vyhľadávať (prehrávanie
+potrebuje plné OAuth prihlásenie, to tu nie je).
 
 **Nové v 1.3.0:**
 - **Zmena úlohy počas behu** — do poľa pod úlohou napíšeš nový pokyn

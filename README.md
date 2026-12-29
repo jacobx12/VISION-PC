@@ -1,4 +1,4 @@
-# VISION PC 1.3.0
+# VISION PC 1.4.0
 
 PC (Windows) version of the **VISION — Autonomous Intelligence System**
 assistant, at parity with mobile VISION 8.13.0: same dark HUD with the
@@ -15,6 +15,17 @@ corner failsafe; sensitive actions (send/delete/pay…) wait for your
 confirmation; moving your mouse pauses it; a dry-run test mode only plans
 and logs. Real control is Windows-only — see `SKYDIVE-CHECKLIST.md` in the
 project folder for an honest feature-by-feature comparison with Skydive.
+
+**New in 1.4.0 — Agent + Connections:** an autonomous Agent that
+thinks and works step by step: it searches and reads the web itself
+(built-in Web panel, no key needed for search), looks into this PC
+(files, folders, processes, system), saves notes, and uses **app
+connections you create in the app** — GitHub, Telegram, Discord,
+Notion, Todoist, Home Assistant, Spotify (search) — each with your own
+token entered in the app and a real Test. Opening apps and sending
+messages always waits for your confirmation; file reading is limited
+to your user folders and text files. Without an AI key the Agent
+falls back to a direct web search with sources.
 
 **New in 1.3.0:** Pilot can take a **new instruction mid-task**
 ("Change task" field), Pilot **speed modes** (Deliberate / Balanced /
