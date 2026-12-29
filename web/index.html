@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VISION — Autonomous Intelligence System</title>
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='29' fill='%23071022'/%3E%3Cpath d='M18 20 L32 46 L46 20' stroke='%232e9bff' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <circle cx="32" cy="32" r="29" fill="none" stroke="#1d4e89" stroke-width="2"/>
+      <ellipse cx="32" cy="32" rx="29" ry="11" fill="none" stroke="#2e9bff" stroke-width="1.6" transform="rotate(-18 32 32)" opacity="0.8"/>
+      <path d="M18 20 L32 46 L46 20" stroke="#2e9bff" stroke-width="6" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </svg>
+    <div>
+      <div class="brand-name">VISION</div>
+      <div class="brand-sub">AUTONOMOUS INTELLIGENCE SYSTEM</div>
+    </div>
+  </div>
+  <div class="top-status">
+    <span id="connDot" class="dot ok"></span><span id="connText">ONLINE</span>
+    <span id="voiceBadge" class="badge" title=""></span>
+  </div>
+</header>
+
+<main>
+  <!-- HOME -->
+  <section id="view-home" class="view active">
+    <div class="core-card">
+      <div class="core-head"><span class="dot ok"></span><span>VISION CORE</span>
+        <span id="coreState" class="core-state">● READY</span></div>
+      <h1 id="greeting">Good evening.</h1>
+      <p id="greetingSub" class="muted">What should we work on today?</p>
+      <canvas id="core" width="520" height="340"></canvas>
+      <div id="coreMode" class="core-mode">● ONLINE · NORMAL</div>
+      <button id="btnTalk" class="btn primary big">🎙 <span data-i18n="talk">TALK TO VISION</span></button>
+      <button id="btnTypeTask" class="btn ghost big">+ <span data-i18n="type_task">TYPE A TASK</span></button>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="activity">CURRENT ACTIVITY</div>
+      <div id="activityTitle" class="activity-title">No active task</div>
+      <div id="activityText" class="muted">Give me a goal. I will plan the next steps with you.</div>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="two_reports">TWO REPORTS</div>
+      <div class="reports">
+        <div class="report good"><div class="rep-title" data-i18n="rep_good">✔ Done / good news</div><ul id="repGood"></ul></div>
+        <div class="report bad"><div class="rep-title" data-i18n="rep_bad">⚠ Waiting / problems</div><ul id="repBad"></ul></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CHAT -->
+  <section id="view-chat" class="view">
+    <div class="chat-toolbar">
+      <label class="muted" data-i18n="model">Model</label>
+      <select id="chatModel"></select>
+      <button id="btnStop" class="btn danger" hidden>■ Stop</button>
+      <span id="chatStatus" class="muted"></span>
+    </div>
+    <div id="chatLog" class="chat-log"></div>
+    <div class="chat-input">
+      <button id="btnMic" class="icon-btn" title="Voice input">🎙</button>
+      <input id="chatText" type="text" placeholder="Ask VISION" autocomplete="off">
+      <button id="btnSend" class="btn primary round">➤</button>
+    </div>
+    <div class="muted small" data-i18n="chat_hint">Tip: start a message with “remember:” / „zapamätaj si:“ and VISION saves it to long-term memory.</div>
+  </section>
+
+  <!-- STUDIO -->
+  <section id="view-studio" class="view">
+    <h2 data-i18n="studio_title">Creative Studio</h2>
+    <p class="muted" data-i18n="studio_intro">Describe a business and VISION drafts a one-page website locally. It is a draft — nothing is published anywhere.</p>
+    <div class="card form">
+      <label><span data-i18n="biz_name">Business name</span><input id="stName" type="text" placeholder="Pizzeria Example"></label>
+      <label><span data-i18n="biz_type">Type of business</span><input id="stType" type="text" placeholder="pizzeria / salon / shop"></label>
+      <label><span data-i18n="biz_desc">Short description</span><textarea id="stDesc" rows="3" placeholder="What it offers, where, why people love it"></textarea></label>
+      <label><span data-i18n="biz_style">Style</span>
+        <select id="stStyle"><option value="dark">Dark / modern</option><option value="light">Light / clean</option><option value="warm">Warm / gastro</option></select></label>
+      <button id="btnStudio" class="btn primary" data-i18n="studio_gen">Generate draft</button>
+    </div>
+    <div id="studioOut" hidden>
+      <div class="row gap">
+        <button id="btnStudioDownload" class="btn" data-i18n="download_html">Download HTML</button>
+        <span class="muted" data-i18n="studio_note">Preview below — generated on this PC only.</span>
+      </div>
+      <iframe id="studioFrame" class="studio-frame" sandbox="allow-same-origin"></iframe>
+    </div>
+  </section>
+
+  <!-- MEMORY -->
+  <section id="view-memory" class="view">
+    <h2 data-i18n="memory_title">Memory</h2>
+    <p class="muted" data-i18n="memory_intro">Facts VISION remembers about you. They are stored only on this PC (data/memory.json) and are added to the chat context.</p>
+    <div class="row gap">
+      <input id="memNew" type="text" class="grow" placeholder="New fact…">
+      <button id="btnMemAdd" class="btn primary" data-i18n="add">Add</button>
+      <button id="btnMemClear" class="btn danger" data-i18n="clear_all">Clear all</button>
+    </div>
+    <div id="memList" class="mem-list"></div>
+  </section>
+
+  <!-- TOOLS -->
+  <section id="view-tools" class="view">
+    <h2 data-i18n="tools_title">Tools</h2>
+    <div class="grid">
+      <div class="card">
+        <div class="card-title" data-i18n="weather">WEATHER (Open-Meteo, no key)</div>
+        <div class="row gap"><input id="wCity" type="text" class="grow" placeholder="City, e.g. Bratislava"><button id="btnWeather" class="btn primary" data-i18n="show">Show</button></div>
+        <div id="wOut" class="tool-out"></div>
+      </div>
+      <div class="card">
+        <div class="card-title" data-i18n="calculator">CALCULATOR</div>
+        <input id="calcExpr" type="text" placeholder="12 * (3 + 4) / 2">
+        <button id="btnCalc" class="btn primary" data-i18n="compute">Compute</button>
+        <div id="calcOut" class="tool-out"></div>
+      </div>
+      <div class="card">
+        <div class="card-title" data-i18n="password">PASSWORD GENERATOR</div>
+        <button id="btnPass" class="btn primary" data-i18n="generate">Generate</button>
+        <div id="passOut" class="tool-out mono"></div>
+      </div>
+      <div class="card">
+        <div class="card-title" data-i18n="system">SYSTEM</div>
+        <div id="sysOut" class="tool-out"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PILOT PC -->
+  <section id="view-pilot" class="view">
+    <h2 data-i18n="pilot_title">Pilot PC</h2>
+    <p class="muted" data-i18n="pilot_intro">Give VISION a task and it operates this PC for you — it looks at the screen, clicks, types and switches apps step by step, like ChatGPT Skydive. It uses the vision model of the provider you pick (set a vision-capable model in the API section).</p>
+    <div class="card form">
+      <label><span data-i18n="pilot_task">Task</span>
+        <textarea id="pilotTask" rows="2" placeholder="e.g. Open the browser and search for the weather in Bratislava"></textarea></label>
+      <div class="row gap">
+        <button id="btnPilotMic" class="icon-btn" title="Voice input">🎙</button>
+        <label class="grow" style="margin:0"><span data-i18n="pilot_provider">Vision provider</span>
+          <select id="pilotProvider"></select></label>
+        <label style="margin:0"><span data-i18n="pilot_maxsteps">Max steps</span>
+          <input id="pilotMaxSteps" type="number" min="1" max="200" value="25" style="width:90px"></label>
+      </div>
+      <label class="check"><input id="pilotDry" type="checkbox"> <span data-i18n="pilot_dry">Test mode (dry-run) — only plan and log the actions, do not click or type</span></label>
+      <label class="check"><input id="pilotConfirm" type="checkbox" checked> <span data-i18n="pilot_confirm">Ask me before sensitive actions (send, delete, pay, publish…)</span></label>
+      <div class="row gap">
+        <button id="btnPilotStart" class="btn primary" data-i18n="pilot_start">Start task</button>
+        <button id="btnPilotStop" class="btn danger" disabled>■ STOP</button>
+        <button id="btnPilotResume" class="btn" data-i18n="pilot_resume" hidden>Resume</button>
+        <span id="pilotStatus" class="muted"></span>
+      </div>
+      <div id="pilotPending" class="pilot-pending" hidden>
+        <div id="pilotPendingText"></div>
+        <div class="row gap">
+          <input id="pilotAnswer" type="text" class="grow" placeholder="Your answer…">
+          <button id="btnPilotApprove" class="btn primary" data-i18n="pilot_approve">Confirm</button>
+          <button id="btnPilotSkip" class="btn" data-i18n="pilot_skip">Skip</button>
+        </div>
+      </div>
+      <p class="muted small" data-i18n="pilot_note">Safety: STOP ends the task at once; pressing Escape or moving the mouse to the top-left corner of the screen also stops it, and moving your mouse pauses it. Real clicking and typing works on Windows; on other systems only the test mode plans. Screenshots are sent to the provider you choose — close anything private before you start.</p>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="pilot_log">PILOT LOG</div>
+      <div id="pilotLog" class="pilot-log"><span class="muted">—</span></div>
+    </div>
+  </section>
+
+  <!-- API -->
+  <section id="view-api" class="view">
+    <h2>API</h2>
+    <p class="muted" data-i18n="api_intro">Your keys are stored only on this PC (data/config.json) and are sent only to the provider you use. Auto mode tries free providers first (FREE FIRST), then paid ones you enabled.</p>
+    <div id="provList"></div>
+  </section>
+
+  <!-- SETTINGS -->
+  <section id="view-settings" class="view">
+    <h2 data-i18n="settings_title">Settings</h2>
+    <div class="card form">
+      <label><span data-i18n="ui_lang">Interface language</span>
+        <select id="setLang"><option value="en">English (base)</option><option value="sk">Slovenčina</option></select></label>
+      <label><span data-i18n="your_name">Your name (optional)</span><input id="setName" type="text" placeholder="—"></label>
+      <label><span data-i18n="voice_lang">Voice language</span>
+        <select id="setVoiceLang"><option value="sk-SK">Slovenčina (sk-SK)</option><option value="en-US">English (US)</option><option value="en-GB">English (UK)</option></select></label>
+      <label class="check"><input id="setSpeak" type="checkbox"> <span data-i18n="speak">Speak answers aloud</span></label>
+      <label><span data-i18n="voice_rate">Voice speed</span><input id="setRate" type="range" min="0.7" max="1.4" step="0.05"></label>
+      <button id="btnSaveSettings" class="btn primary" data-i18n="save">Save</button>
+      <span id="setSaved" class="muted"></span>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="data_title">DATA ON THIS PC</div>
+      <div class="row gap">
+        <button id="btnExport" class="btn" data-i18n="export">Export memory + settings</button>
+        <button id="btnWipe" class="btn danger" data-i18n="wipe">Delete keys + memory</button>
+      </div>
+      <p class="muted small" data-i18n="data_note">Unlike the phone, keys here are stored in a plain local JSON file on this PC — keep the folder private.</p>
+    </div>
+    <div class="card">
+      <div class="card-title" data-i18n="about">ABOUT</div>
+      <p class="muted" id="aboutText"></p>
+    </div>
+  </section>
+</main>
+
+<nav class="tabbar">
+  <button data-view="home" class="active"><span>⌂</span><em data-i18n="nav_home">Home</em></button>
+  <button data-view="chat"><span>▤</span><em data-i18n="nav_chat">Chat</em></button>
+  <button data-view="studio"><span>✦</span><em data-i18n="nav_studio">Studio</em></button>
+  <button data-view="memory"><span>◆</span><em data-i18n="nav_memory">Memory</em></button>
+  <button data-view="tools"><span>▦</span><em data-i18n="nav_tools">Tools</em></button>
+  <button data-view="pilot"><span>◎</span><em data-i18n="nav_pilot">Pilot PC</em></button>
+  <button data-view="api"><span>⚿</span><em data-i18n="nav_api">API</em></button>
+  <button data-view="settings"><span>⚙</span><em data-i18n="nav_settings">Settings</em></button>
+</nav>
+
+<script src="app.js"></script>
+</body>
+</html>
