@@ -20,7 +20,7 @@ import urllib.request, urllib.error, urllib.parse
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs, unquote
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 BASE = os.path.dirname(os.path.abspath(__file__))
 WEB = os.path.join(BASE, "web")
 DATA = os.path.join(BASE, "data")
@@ -448,6 +448,35 @@ def build_messages(cfg, history, user_text):
     msgs.append({"role": "user", "content": user_text})
     return msgs
 
+# Provider health: after 3 transient failures in a row a provider is
+# skipped for a cooling-off period (60 s, doubling per repeat), so Auto
+# does not keep burning time on a provider that is down. A success
+# resets the counter. Same idea as mobile VISION's ModelHealth.
+MODEL_HEALTH = {}
+_TRANSIENT = ("timeout", "timed out", "429", "500", "502", "503", "504",
+              "connection", "temporarily", "rate limit", "overloaded")
+
+
+def _health_skip(pid):
+    h = MODEL_HEALTH.get(pid)
+    return bool(h) and time.time() < h.get("open_until", 0)
+
+
+def _health_record(pid, ok, err=""):
+    h = MODEL_HEALTH.setdefault(pid, {"fails": 0, "open_until": 0,
+                                      "opens": 0})
+    if ok:
+        h.update({"fails": 0, "open_until": 0, "opens": 0})
+        return
+    if not any(w in (err or "").lower() for w in _TRANSIENT):
+        return  # permanent errors (bad key, quota) are not a breaker case
+    h["fails"] += 1
+    if h["fails"] >= 3:
+        h["opens"] += 1
+        h["open_until"] = time.time() + 60 * (2 ** min(4, h["opens"] - 1))
+        h["fails"] = 0
+
+
 def route_chat(cfg, history, user_text, mode, want_provider, want_model):
     """Auto = FREE FIRST with fallback (simple, functional version of the
     mobile router): try each enabled provider that has a key, in order,
@@ -468,16 +497,22 @@ def route_chat(cfg, history, user_text, mode, want_provider, want_model):
         if pid == "custom" and not provider_base(cfg, pid):
             tried.append({"provider": pid, "ok": False, "error": "no endpoint"})
             continue
+        if _health_skip(pid):
+            tried.append({"provider": pid, "ok": False,
+                          "error": "circuit open (recent failures)"})
+            continue
         model = want_model if (mode == "manual" and want_provider == pid) else None
         model = model or provider_model(cfg, pid)
         t0 = time.time()
         reply, err = call_provider(cfg, pid, messages, model)
         ms = int((time.time() - t0) * 1000)
         if reply:
+            _health_record(pid, True)
             tried.append({"provider": pid, "model": model, "ok": True, "ms": ms})
             return {"reply": reply, "provider": pid,
                     "provider_name": PROVIDERS[pid]["name"],
                     "model": model, "tried": tried}
+        _health_record(pid, False, err or "")
         tried.append({"provider": pid, "model": model, "ok": False,
                       "error": err or "empty reply", "ms": ms})
     return {"error": "no_provider", "tried": tried}
@@ -741,8 +776,10 @@ def describe_action(a):
 PILOT = {"status": "idle", "task": "", "step": 0, "max_steps": 25,
          "dry_run": False, "provider": None, "model": None,
          "confirm_sensitive": True, "pending": None, "message": "",
-         "steps": [], "started": None}
-PILOT_RT = {"stop": False, "decision": None, "resume": False, "thread": None}
+         "steps": [], "started": None, "speed": "balanced"}
+PILOT_RT = {"stop": False, "decision": None, "resume": False,
+            "thread": None, "instruct": None}
+SPEED_PAUSES = {"deliberate": 1.5, "balanced": 0.5, "fast": 0.1}
 _pilot_lock = threading.Lock()
 
 def _pilot_set(**kw):
@@ -855,6 +892,16 @@ def _pilot_run(simulate):
             _pilot_log({"kind": "info", "text": "Stopped by user (STOP)."})
             _pilot_set(status="stopped", pending=None)
             return
+        if PILOT_RT.get("instruct"):
+            # Mid-task instruction change: the user replaced the task
+            # while Pilot is running; the model sees the new task (and
+            # the step history) from the next screenshot on.
+            task = PILOT_RT["instruct"]
+            PILOT_RT["instruct"] = None
+            _pilot_set(task=task)
+            _pilot_log({"kind": "info",
+                        "text": "Task changed by user: " + task,
+                        "summary": "Task changed: " + task[:120]})
         if not dry and not simulate and desktop_esc_pressed():
             _pilot_log({"kind": "info", "text": "Stopped with the Escape key."})
             _pilot_set(status="stopped", pending=None)
@@ -1032,7 +1079,7 @@ def _pilot_run(simulate):
                 return
         step += 1
         _pilot_set(step=step)
-        time.sleep(0.5)
+        time.sleep(SPEED_PAUSES.get(PILOT.get("speed", "balanced"), 0.5))
     _pilot_log({"kind": "info",
                 "text": "Step limit (%d) reached." % max_steps})
     _pilot_set(status="done", pending=None, message="Step limit reached.")
@@ -1205,12 +1252,15 @@ class Handler(SimpleHTTPRequestHandler):
             except Exception:
                 max_steps = 25
             PILOT_RT.update({"stop": False, "decision": None,
-                             "resume": False})
+                             "resume": False, "instruct": None})
+            speed = data.get("speed") or "balanced"
+            if speed not in SPEED_PAUSES:
+                speed = "balanced"
             _pilot_set(status="running", task=task, step=0,
                        max_steps=max_steps,
                        dry_run=bool(data.get("dry_run")),
                        provider=data.get("provider") or None,
-                       model=None,
+                       model=None, speed=speed,
                        confirm_sensitive=bool(
                            data.get("confirm_sensitive", True)),
                        pending=None, message="", steps=[],
@@ -1224,6 +1274,16 @@ class Handler(SimpleHTTPRequestHandler):
 
         if path == "/api/pilot/stop":
             PILOT_RT["stop"] = True
+            return self._json({"ok": True})
+
+        if path == "/api/pilot/instruct":
+            text = (data.get("text") or "").strip()
+            if PILOT["status"] not in ("running", "paused_confirm",
+                                       "paused_user"):
+                return self._json({"error": "pilot not running"}, 409)
+            if not text:
+                return self._json({"error": "empty instruction"}, 400)
+            PILOT_RT["instruct"] = text
             return self._json({"ok": True})
 
         if path == "/api/pilot/resume":

@@ -1,4 +1,4 @@
-# VISION PC 1.2.0
+# VISION PC 1.3.0
 
 PC (Windows) version of the **VISION — Autonomous Intelligence System**
 assistant, at parity with mobile VISION 8.13.0: same dark HUD with the
@@ -15,6 +15,12 @@ corner failsafe; sensitive actions (send/delete/pay…) wait for your
 confirmation; moving your mouse pauses it; a dry-run test mode only plans
 and logs. Real control is Windows-only — see `SKYDIVE-CHECKLIST.md` in the
 project folder for an honest feature-by-feature comparison with Skydive.
+
+**New in 1.3.0:** Pilot can take a **new instruction mid-task**
+("Change task" field), Pilot **speed modes** (Deliberate / Balanced /
+Fast), and a chat-router **provider health breaker** — after 3 transient
+failures in a row a provider is skipped for a cooling-off period instead
+of stalling every Auto request.
 
 **New in 1.2.0 — own program + background (Ultron PC style):** pure
 Python, no .exe. VISION opens in its **own program window** (Edge/Chrome

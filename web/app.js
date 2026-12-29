@@ -28,6 +28,8 @@ const I18N = {
     pilot_dry:"Test mode (dry-run) — only plan and log the actions, do not click or type",
     pilot_confirm:"Ask me before sensitive actions (send, delete, pay, publish…)",
     pilot_start:"Start task", pilot_resume:"Resume", pilot_log:"PILOT LOG",
+    pilot_speed:"Speed", pilot_speed_slow:"Deliberate", pilot_speed_mid:"Balanced", pilot_speed_fast:"Fast",
+    pilot_instruct:"Change task", pilot_instruct_ph:"New instruction while the task runs…",
     pilot_approve:"Confirm", pilot_skip:"Skip",
     pilot_note:"Safety: STOP ends the task at once; pressing Escape or moving the mouse to the top-left corner of the screen also stops it, and moving your mouse pauses it. Real clicking and typing works on Windows; on other systems only the test mode plans. Screenshots are sent to the provider you choose — close anything private before you start." },
   sk: { talk:"HOVORIŤ S VISION", type_task:"NAPÍSAŤ ÚLOHU", activity:"AKTUÁLNA AKTIVITA",
@@ -54,6 +56,8 @@ const I18N = {
     pilot_dry:"Test režim (dry-run) — akcie len plánuj a zapisuj, neklikaj ani nepíš",
     pilot_confirm:"Pýtaj sa ma pred citlivými akciami (odoslanie, mazanie, platba, publikovanie…)",
     pilot_start:"Spustiť úlohu", pilot_resume:"Pokračovať", pilot_log:"ZÁZNAM PILOTA",
+    pilot_speed:"Rýchlosť", pilot_speed_slow:"Rozvážna", pilot_speed_mid:"Vyvážená", pilot_speed_fast:"Rýchla",
+    pilot_instruct:"Zmeniť úlohu", pilot_instruct_ph:"Nový pokyn počas behu úlohy…",
     pilot_approve:"Potvrdiť", pilot_skip:"Preskočiť",
     pilot_note:"Bezpečnosť: STOP úlohu okamžite ukončí; zastaví ju aj kláves Escape alebo presunutie myši do ľavého horného rohu obrazovky, a pohyb tvojej myši ju pozastaví. Reálne klikanie a písanie funguje na Windowse; inde Test režim len plánuje. Snímky obrazovky sa posielajú providerovi, ktorého si vyberieš — pred štartom pozatváraj súkromné veci." }
 };
@@ -68,6 +72,7 @@ function t(k){ return (I18N[LANG] && I18N[LANG][k]) || I18N.en[k] || k; }
 function applyI18n(){
   document.documentElement.lang = LANG;
   $$("[data-i18n]").forEach(el => { el.textContent = t(el.dataset.i18n); });
+  $$("[data-i18n-ph]").forEach(el => { el.placeholder = t(el.dataset.i18nPh); });
 }
 
 async function api(path, opts){
@@ -453,6 +458,7 @@ async function pilotStart(){
     max_steps: parseInt($("#pilotMaxSteps").value || "25", 10),
     dry_run: $("#pilotDry").checked,
     confirm_sensitive: $("#pilotConfirm").checked,
+    speed: $("#pilotSpeed").value || "balanced",
     provider: $("#pilotProvider").value || null };
   const r = await api("/api/pilot/start", {method:"POST", body:JSON.stringify(body)});
   if (r.error){ $("#pilotStatus").textContent = "✕ " + r.error; return; }
@@ -468,6 +474,15 @@ async function pilotDecide(decision){
   $("#pilotAnswer").value = "";
   pilotTick();
 }
+async function pilotInstruct(){
+  const text = $("#pilotInstruct").value.trim();
+  if (!text) return;
+  const r = await api("/api/pilot/instruct", {method:"POST", body:JSON.stringify({text})});
+  if (r.error){ $("#pilotStatus").textContent = "✕ " + r.error; return; }
+  $("#pilotInstruct").value = "";
+  pilotTick();
+}
+$("#btnPilotInstruct").addEventListener("click", pilotInstruct);
 $("#btnPilotStart").addEventListener("click", pilotStart);
 $("#btnPilotStop").addEventListener("click", pilotStop);
 $("#btnPilotResume").addEventListener("click", pilotResume);

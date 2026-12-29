@@ -30,7 +30,7 @@ Stav u nás znamená stav nového režimu **Pilot PC** vo VISION PC 1.1.0.
 |---|---|---|---|
 | 13 | Hlasové pokyny (reč ide do modelu ako audio stream, bez prepisu) | **ČIASTOČNE** | U nás mikrofón cez Web Speech API prehliadača — prepis na text a ten sa pošle ako úloha. Nie kontinuálne počúvanie počas úlohy. (OpenAI cez Zeniteq.) |
 | 14 | Písané pokyny | **ROBÍME** | Textové pole úlohy. |
-| 15 | Zmena pokynu počas úlohy (hlasom alebo klávesnicou, prepínanie v rámci relácie) | **ČIASTOČNE** | Úlohu možno kedykoľvek stopnúť a zadať novú; model sa navyše môže sám opýtať (akcia `ask_user`). Plynulá zmena zadania uprostred bežiacej slučky nie je. (Zeniteq, iForAI.) |
+| 15 | Zmena pokynu počas úlohy (hlasom alebo klávesnicou, prepínanie v rámci relácie) | **ROBÍME** | Od 1.3.0 pole „Zmeniť úlohu" počas behu: nový pokyn sa použije od ďalšieho kroku, model vidí históriu krokov aj nové zadanie (endpoint `/api/pilot/instruct`). Úlohu možno aj kedykoľvek stopnúť a zadať novú; model sa navyše môže sám opýtať (akcia `ask_user`). (Zeniteq, iForAI.) |
 | 16 | Pracuje v aplikáciách a účtoch, kde je používateľ prihlásený | **ROBÍME** | Pilot ovláda skutočnú plochu používateľa, rovnaký princíp. (VGV Studio, SiliconANGLE.) |
 
 ## Bezpečnosť a kontrola
@@ -51,7 +51,7 @@ Stav u nás znamená stav nového režimu **Pilot PC** vo VISION PC 1.1.0.
 |---|---|---|---|
 | 24 | Reakcia 17× rýchlejšie (Default) / 26× (Fastest) oproti starému computer-use; úlohy OSWorld 2.1 cca 2 min namiesto 11 min (čísla OpenAI, nezávisle neoverené, úspešnosť nezverejnená) | **NEROBÍME** (takú rýchlosť) | OpenAI (cez Zeniteq, SmashingApps, Geeky Gadgets). Naša slučka čaká na odpoveď API po každom kroku — rádovo sekundy na krok. |
 | 25 | Režimy rýchlosti modelu Default / Fastest (Fastest len Pro 500, spaľuje kvótu cca 9× rýchlejšie) | **NEROBÍME** | Rýchlosť určuje provider/model, ktorého si používateľ vybral; žiadne vlastné režimy. (Zeniteq, Interlinkey.) |
-| 26 | Nastavenie rýchlosti akcií Deliberate / Balanced / Fast | **NEROBÍME** | Pevné krátke pauzy medzi krokmi. (Zeniteq.) |
+| 26 | Nastavenie rýchlosti akcií Deliberate / Balanced / Fast | **ROBÍME** | Od 1.3.0 výber rýchlosti v rozhraní Pilota (Rozvážna 1,5 s / Vyvážená 0,5 s / Rýchla 0,1 s pauza medzi krokmi). (Zeniteq.) |
 | 27 | Len jeden model (GPT-6.1 Terra), bez možnosti voľby | **ROBÍME inak** | U nás si providera/model vyberá používateľ v sekcii API (akýkoľvek vision model OpenAI-kompatibilný, Gemini alebo Claude). (VentureBeat cez Zeniteq.) |
 | 28 | Dostupnosť: Pro 100/200/500 mimo EHP, UK a Švajčiarska; Business Premium globálne; Plus/Business Standard len sviatočný trial 1 h/týždeň do 2. 1. 2027 | **NEROBÍME** (žiadne také obmedzenie) | OpenAI Help Center (cez TechDayBook, BotsDoThat, Interlinkey). Pilot PC nie je viazaný na predplatné OpenAI — stačí vlastný API kľúč používateľa u ľubovoľného podporovaného providera. Používateľ zo Slovenska (EHP, plán Plus) by Skydive oficiálne ani nemohol mať. |
 | 29 | Týždenné hodiny zo zdieľanej kvóty (cca 5/10/25 h podľa plánu; počúvanie sa počíta, aj keď sa nehovorí) | **NEROBÍME** | Žiadne kvóty z našej strany; jediné limity sú limity providera používateľa a max. počet krokov na úlohu (default 25, nastaviteľné). (OpenAI cez Zeniteq, SmashingApps.) |
@@ -60,7 +60,7 @@ Stav u nás znamená stav nového režimu **Pilot PC** vo VISION PC 1.1.0.
 ## Súhrn
 
 - Položiek: 30 (z toho 1 informatívna o red-teamingu).
-- **ROBÍME: 10** · **ČIASTOČNE: 9** · **NEROBÍME: 10** (plus 1 „robíme inak" — voľba modelu).
+- **ROBÍME: 12** · **ČIASTOČNE: 8** · **NEROBÍME: 8** (plus 1 „robíme inak" — voľba modelu). Stav po verzii 1.3.0.
 
 Najdôležitejšie limity nášho Pilota oproti Skydive, povedané rovno:
 1. **Žiadny živý video stream** — slučka screenshot/akcia je pomalšia a medzi

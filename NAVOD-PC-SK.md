@@ -1,4 +1,4 @@
-# VISION PC 1.2.0 — návod
+# VISION PC 1.3.0 — návod
 
 PC verzia asistenta **VISION** (rovnaký projekt ako mobilná VISION 8.13.0).
 Beží lokálne na tvojom počítači ako webové rozhranie v prehliadači — nič sa
@@ -121,6 +121,17 @@ logu → slučka pokračuje, najviac po nastavený počet krokov (default 25).
   Vypnúť sa to dá odškrtnutím v rozhraní — neodporúčame.
 - **Test režim (dry-run)** — Pilot akcie len plánuje a zapisuje,
   nič nevykonáva. Ideálne na prvé overenie s novým modelom.
+
+**Nové v 1.3.0:**
+- **Zmena úlohy počas behu** — do poľa pod úlohou napíšeš nový pokyn
+  a stlačíš „Zmeniť úlohu"; Pilot od ďalšieho kroku pokračuje podľa
+  nového zadania (históriu krokov vidí ďalej).
+- **Režimy rýchlosti** — Rozvážna / Vyvážená / Rýchla (pauza medzi
+  krokmi Pilota).
+- **Zdravie providerov v chate** — po 3 prechodných chybách za sebou
+  (timeout, 429, 5xx) Auto providera na chvíľu preskočí (60 s, pri
+  opakovaní dvojnásobok) namiesto toho, aby na ňom zakaždým viselo;
+  úspech počítadlo vynuluje. Chyby typu zlý kľúč/kvóta sa nepočítajú.
 
 **Limity, povedané rovno:** žiadny živý video stream (slučka
 snímka → akcia je pomalšia, rádovo sekundy na krok), žiadne kreslenie

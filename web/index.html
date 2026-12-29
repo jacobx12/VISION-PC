@@ -143,6 +143,16 @@
           <select id="pilotProvider"></select></label>
         <label style="margin:0"><span data-i18n="pilot_maxsteps">Max steps</span>
           <input id="pilotMaxSteps" type="number" min="1" max="200" value="25" style="width:90px"></label>
+        <label style="margin:0"><span data-i18n="pilot_speed">Speed</span>
+          <select id="pilotSpeed">
+            <option value="deliberate" data-i18n="pilot_speed_slow">Deliberate</option>
+            <option value="balanced" selected data-i18n="pilot_speed_mid">Balanced</option>
+            <option value="fast" data-i18n="pilot_speed_fast">Fast</option>
+          </select></label>
+      </div>
+      <div class="row gap">
+        <input id="pilotInstruct" type="text" class="grow" data-i18n-ph="pilot_instruct_ph" placeholder="New instruction while the task runs…">
+        <button id="btnPilotInstruct" class="btn" data-i18n="pilot_instruct">Change task</button>
       </div>
       <label class="check"><input id="pilotDry" type="checkbox"> <span data-i18n="pilot_dry">Test mode (dry-run) — only plan and log the actions, do not click or type</span></label>
       <label class="check"><input id="pilotConfirm" type="checkbox" checked> <span data-i18n="pilot_confirm">Ask me before sensitive actions (send, delete, pay, publish…)</span></label>
